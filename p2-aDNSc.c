@@ -15,8 +15,13 @@
 /*  (si les funcions externes es cridessin entre elles, faria falta fer   */
 /*   un #include del propi fitxer capçalera)                              */
 
-/* #include <stdio.h>                                                     */
-/* #include "meu.h"                                                       */
+#include <stdio.h>
+#include <string.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include "p2-aDNSc.h"
 
 /* Definició de constants, p.e., XYZ                                      */
 
@@ -56,7 +61,22 @@
 /* -1 si hi ha un error.                                                  */
 int DNSc_ResolDNSaIP(const char *NomDNS, char *IP, char *TextRes)
 {
+	struct hostent *dadesHOST;
+	struct in_addr adrHOST;
 
+	/* Es fa la petició de resolució DNS */
+	dadesHOST = gethostbyname(NomDNS);
+	if (dadesHOST == NULL)
+	{
+		sprintf(TextRes, "gethostbyname(): %s", hstrerror(h_errno));
+		return -1;
+	}
+
+	memcpy(&adrHOST, dadesHOST->h_addr_list[0], sizeof(adrHOST));
+	strcpy(IP, inet_ntoa(adrHOST));
+	sprintf(TextRes, "Tot bé");
+
+	return 0;
 }
 
 /* Definició de funcions INTERNES, és a dir, funcions que es fan servir   */

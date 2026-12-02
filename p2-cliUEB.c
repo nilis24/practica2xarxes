@@ -80,7 +80,11 @@ int main(int argc,char *argv[])
             port = PORT_TIPIC;
         }
 
-        strcpy(IPser, nom_host);
+        /* Es resol el nom DNS (o @IP) del S a una @IP                    */
+        if(DNSc_ResolDNSaIP(nom_host, IPser, TextRes) == -1) {
+            printf("Error: no s'ha pogut resoldre %s: %s\n", nom_host, TextRes);
+            continue;
+        }
 
         /* Si hi ha connexió oberta però amb un altre S, es tanca */
         if(SckCon != -1 && (strcmp(IPser, IPser_actual) != 0 || port != port_actual)) {
