@@ -22,6 +22,7 @@
 
 
 #include <stdio.h>
+#include <stdlib.h>   /* atoi */
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -67,7 +68,7 @@ int RepiDesconstMis(int SckCon, char *tipus, char *info1, int *long1);
 /* Retorna:                                                               */
 /*  0 si tot va bé;                                                       */
 /* -1 si hi ha un error en la interfície de sockets.                      */
-int UEBs_IniciaServ(int *SckEsc, int portTCPser, char *TextRes)
+int UEBs_IniciaServ(int *SckEsc, int portTCPser, const char *Arrel, char *TextRes)
 {
 	 int sesc;
     int Codi;
@@ -139,7 +140,7 @@ int UEBs_AcceptaConnexio(int SckEsc, char *TextRes)
 /* -3 si l'altra part tanca la connexió;                                  */
 /* -4 si hi ha problemes amb el fitxer de la petició (p.e., nomfitxer no  */
 /*  comença per /, fitxer no es pot llegir, fitxer massa gran, etc.).     */
-int UEBs_ServeixPeticio(int SckCon, char *TipusPeticio, char *NomFitx, char *TextRes)
+int UEBs_ServeixPeticio(int SckCon, char *TipusPeticio, char *NomFitx, char *TextRes, double *TempsEnviament, double *Velocitat)
 {
 	char tipus[4];
     char info1[MAX_INFO1 + 1];
@@ -193,7 +194,7 @@ int UEBs_ServeixPeticio(int SckCon, char *TipusPeticio, char *NomFitx, char *Tex
     }
 
     /* Construir camí real segons l'arrel (MS1)                            */
-    char nomreal[2048];
+    char nomreal[1024 + MAX_INFO1 + 1];
     if (ArrelLloc[0] != '\0') {
         /* Arrel configurable + path demanat                               */
         snprintf(nomreal, sizeof(nomreal), "%s%s", ArrelLloc, info1);

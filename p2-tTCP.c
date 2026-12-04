@@ -55,11 +55,22 @@ int TCP_CreaSockClient(const char *IPloc, int portTCPloc)
 {
     int scon; //file descriptor
     struct sockaddr_in adrloc; //estructura per a guardar la @IP i el port
-    int iploc;
-    int portloc;
+    int errno_guardat;
 
     if ((scon = socket(AF_INET, SOCK_STREAM, 0)) == -1) { //es fa que el sistema operatiu creï el socket
         return -1; //si no s'ha creat el socket, es retorna -1
+    }
+
+    adrloc.sin_family = AF_INET;
+    adrloc.sin_port = htons(portTCPloc);
+    adrloc.sin_addr.s_addr = inet_addr(IPloc);
+    memset(adrloc.sin_zero, 0, sizeof(adrloc.sin_zero));
+
+    if (bind(scon, (struct sockaddr *)&adrloc, sizeof(adrloc)) == -1) {
+        errno_guardat = errno;
+        close(scon);
+        errno = errno_guardat;
+        return -1;
     }
 
     return scon; //numero del socket
@@ -200,8 +211,6 @@ int TCP_Envia(int Sck, const char *SeqBytes, int LongSeqBytes)
     //SeqBytes->qué escriure
     //LongSeqBytes->quant escriure
 
-    char buffer[200];
-    int bytes_llegits;
     int bytes_escrits = (int)write(Sck, SeqBytes, LongSeqBytes); //es realitza l'enviament
     if (bytes_escrits == -1) {
         return -1;

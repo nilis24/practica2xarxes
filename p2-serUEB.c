@@ -70,22 +70,6 @@ int main(int argc,char *argv[])
     double TempsEnv, Vef;
 
  /* Expressions, estructures de control, crides a funcions, etc.          */
- int SckEsc;
-    int SckCon;
-    int port;
-    char linia[200];
-    char opcio[100], valor[150];
-    FILE *fp;
-    char TextRes[200];
-    char TipusPeticio[4];
-    char NomFitx[10050];
-    int ret;
-
-    char IPloc[16], IPrem[16];
-    int portloc, portrem;
-    char Arrel[1024] = "";
-
-    double TempsEnv, Vef;
 
     /* Obrir fitxer de log (MS2)                                           */
     g_log = fopen(LOG_FILE, "a");
@@ -157,6 +141,8 @@ int main(int argc,char *argv[])
             escriure_log("ERROR UEBs_TrobaAdrSckConnexio(): %s", TextRes);
             strcpy(IPloc, "?.?.?.?");
             portloc = 0;
+            strcpy(IPrem, "?.?.?.?");
+            portrem = 0;
         }
 
         /* Dins d'una connexio, servir peticions successives               */
