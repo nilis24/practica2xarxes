@@ -22,6 +22,7 @@
 #include <stdlib.h>     /* atoi, exit                                    */
 #include <string.h>     /* strcpy, strcmp, strlen                        */
 #include <unistd.h>     /* write, close                                  */
+#include <sys/time.h>   /* gettimeofday */
 #include <fcntl.h>      /* open, O_CREAT, O_WRONLY, O_TRUNC              */
 #include <sys/stat.h>   /* S_IRUSR, S_IWUSR, S_IRGRP, S_IROTH            */
 #include "p2-aUEBc.h"
@@ -53,6 +54,8 @@ int main(int argc,char *argv[])
  int SckCon = -1;
  char TextRes[200];
  char fitxer[10000];
+  struct timeval t1, t2;
+ double temps_resposta;
  int long_fitxer;
  char IPloc[16], IPrem[16];
  int portloc, portrem;
@@ -115,7 +118,16 @@ int main(int argc,char *argv[])
         }
 
         /* 6b) Es demana el fitxer al S */
+               gettimeofday(&t1, NULL);
         n = UEBc_ObteFitxer(SckCon, nom_fitx, fitxer, &long_fitxer, TextRes);
+        gettimeofday(&t2, NULL);
+
+        temps_resposta = (t2.tv_sec - t1.tv_sec) +
+                         (t2.tv_usec - t1.tv_usec) / 1e6;
+
+        if(n == 0 || n == 1) {   /* s'ha rebut resposta (COR o ERR) */
+            printf("Temps de resposta: %.6f s\n", temps_resposta);
+        }
         if(n == 0) {
             /* Fitxer rebut: s'aboca a pantalla (pot no acabar en '\0') */
             printf("%s\n", TextRes);
