@@ -120,6 +120,35 @@ int UEBs_AcceptaConnexio(int SckEsc, char *TextRes)
 	
 }
 
+/* Examina simultàniament i sense límit de temps (una espera indefinida)  */
+/* els sockets (poden ser TCP, UDP i  teclat -stdin-) amb identificadors  */
+/* en la llista “LlistaSck” (de longitud “LongLlistaSck” sockets) per     */
+/* saber si hi ha arribat alguna cosa per ser llegida, excepte aquells    */
+/* que tinguin identificadors igual a -1.                                 */
+/* Escriu un text que descriu el resultat de la funció a "TextRes".       */
+/*                                                                        */
+/* "LlistaSck" és un vector d'int d'una longitud d'almenys LongLlistaSck. */
+/* "TextRes" és un "string" de C (vector de chars imprimibles acabat en   */
+/* '\0') d'una longitud màxima de 200 chars (incloent '\0').              */
+/*                                                                        */
+/* Retorna:                                                               */
+/*  l'identificador del socket a través del qual ha arribat alguna cosa;  */
+/*  -1 si hi ha error.                                                    */
+int UEBs_HaArribatAlgunaCosaPerLlegir(const int *LlistaSck, int LongLlistaSck, char *TextRes)
+{
+    int sck;
+    int Codi;
+
+    sck = T_HaArribatAlgunaCosaPerLlegir(LlistaSck, LongLlistaSck, -1);
+    if (sck == -1) {
+        sprintf(TextRes, "UEBs_HaArribatAlgunaCosaPerLlegir(): %s", T_ObteTextRes(&Codi));
+        return -1;
+    }
+
+    sprintf(TextRes, "UEBs_HaArribatAlgunaCosaPerLlegir(): arriba alguna cosa pel sck %d", sck);
+    return sck;
+}
+
 /* Serveix una petició UEB d'un C a través de la connexió TCP             */
 /* d'identificador "SckCon". A "TipusPeticio" hi escriu el tipus de       */
 /* petició (p.e., OBT) i a "NomFitx" el nom del fitxer de la petició.     */
