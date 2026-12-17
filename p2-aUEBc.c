@@ -36,6 +36,7 @@
 /* int FuncioInterna(arg1, arg2...);                                      */
 
 int ConstiEnvMis(int SckCon, const char *tipus, const char *info1, int long1);
+int ConstiEnvMis2(int SckCon, const char *tipus, const char *info1, int long1, const char *info2, int long2);
 int RepiDesconstMis(int SckCon, char *tipus, char *info1, int *long1);
 int RepExacte(int Sck, char *buf, int n);
 
@@ -158,6 +159,88 @@ int UEBc_ObteFitxer(int SckCon, const char *NomFitx, char *Fitx, int *LongFitx, 
     return -2;
 }
 
+/* Posa (puja) al S UEB, a través de la connexió TCP d'identificador     */
+/* "SckCon", un fitxer de nom "NomFitx", amb els "LongFitx" bytes de      */
+/* "Fitx" com a contingut. Si al S ja existeix un fitxer amb aquest nom,  */
+/* el S no el crea i respon amb un ERR.                                   */
+/* Escriu un text que descriu el resultat de la funció a "TextRes".       */
+/*                                                                        */
+/* "NomFitx" és un "string" de C (vector de chars imprimibles acabat en   */
+/* '\0') d'una longitud <= 10000 chars (incloent '\0').                   */
+/* "Fitx" és un vector de chars (bytes) qualsevol (recordeu que en C,     */
+/* un char és un enter de 8 bits) d'una longitud "LongFitx" <= 9999 bytes.*/
+/* "TextRes" és un "string" de C (vector de chars imprimibles acabat en   */
+/* '\0') d'una longitud màxima de 200 chars (incloent '\0').              */
+/*                                                                        */
+/* Retorna:                                                               */
+/*  0 si el fitxer s'ha creat al servidor (resposta COR);                 */
+/*  1 la petició és ERRònia (p.e., el fitxer ja existeix al servidor);    */
+/* -1 si hi ha un error a la interfície de sockets;                       */
+/* -2 si protocol és incorrecte (longitud camps, tipus de peticio, etc.); */
+/* -3 si l'altra part tanca la connexió.                                  */
+int UEBc_PosaFitxer(int SckCon, const char *NomFitx, const char *Fitx, int LongFitx, char *TextRes)
+{
+    int codi;
+    int res;
+    char tipus[4];
+    char resp[10000];   /* info1 de la resposta (buida a COR, text a ERR) */
+    int long_resp;
+    int long_nom = strlen(NomFitx);
+
+    /* --- BLOC 1: validar el nom i la mida del fitxer --- */
+    if(NomFitx[0] != '/' || long_nom > 9999) {        /* no comença per '/' o long_nom > 9999 */
+        strcpy(TextRes, "nom de fitxer incorrecte: ha de començar per '/' i tenir <= 9999 chars");
+        return -2;
+    }
+    if(LongFitx < 0 || LongFitx > 9999) {
+        strcpy(TextRes, "fitxer massa gran (màx. 9999 bytes)");
+        return -2;
+    }
+
+    /* --- BLOC 2: enviar la petició PUJ (nom + contingut, un sol missatge) --- */
+    res = ConstiEnvMis2(SckCon, "PUJ", NomFitx, long_nom, Fitx, LongFitx);
+    if(res == -1) {
+        sprintf(TextRes, "ConstiEnvMis2(): %s", T_ObteTextRes(&codi));
+        return -1;
+    }
+    if(res == -2) {
+        strcpy(TextRes, "ConstiEnvMis2(): camps del missatge PUJ incorrectes");
+        return -2;
+    }
+
+    /* --- BLOC 3: rebre la resposta (COR o ERR) en un buffer propi --- */
+    res = RepiDesconstMis(SckCon, tipus, resp, &long_resp);
+    if(res == -1) {
+        sprintf(TextRes, "RepiDesconstMis(): %s", T_ObteTextRes(&codi));
+        return -1;
+    }
+    if(res == -2) {
+        strcpy(TextRes, "RepiDesconstMis(): resposta mal formada (protocol incorrecte)");
+        return -2;
+    }
+    if(res == -3) {
+        strcpy(TextRes, "el servidor ha tancat la connexió");
+        return -3;
+    }
+
+    /* --- BLOC 4: mirar quin tipus de resposta és --- */
+    if(strcmp(tipus, "COR") == 0) {
+        sprintf(TextRes, "fitxer %.150s posat al S (%d bytes)", NomFitx, LongFitx);
+        return 0;
+    }
+    if(strcmp(tipus, "ERR") == 0) {
+        /* resp conté "codi + espai + text", sense '\0' */
+        int n = long_resp;
+        if(n > 199) n = 199;
+        memcpy(TextRes, resp, n);
+        TextRes[n] = '\0';
+        return 1;
+    }
+    /* si arriba aquí, el tipus no és ni COR ni ERR */
+    strcpy(TextRes, "resposta inesperada del servidor (ni COR ni ERR)");
+    return -2;
+}
+
 /* Tanca la connexió TCP d'identificador "SckCon".                        */
 /* Escriu un text que descriu el resultat de la funció a "TextRes".       */
 /*                                                                        */
@@ -256,6 +339,46 @@ int ConstiEnvMis(int SckCon, const char *tipus, const char *info1, int long1)
     /* S'envia el missatge */
     int bytes_enviats = TCP_Envia(SckCon, missatge, 7 + long1);
     if(bytes_enviats == -1) {
+        return -1;
+    }
+    return 0;
+}
+
+/* Com ConstiEnvMis(), però per a missatges de PUEB amb DOS camps de      */
+/* longitud variable (p.e., PUJ): tipus, long1, info1, long2 i info2.     */
+/* Format: tipus (3 B) + long1 (4 B) + info1 (long1 B)                    */
+/*                     + long2 (4 B) + info2 (long2 B)                    */
+/* Tot s'envia en un sol TCP_Envia(), és a dir, és UN sol missatge.       */
+/*                                                                        */
+/* "info1" i "info2" són vectors de chars (bytes) qualsevol d'una         */
+/* longitud <= 9999 bytes cadascun (info2 pot tenir 0 bytes).             */
+/*                                                                        */
+/* Retorna:                                                               */
+/*  0 si tot va bé;                                                       */
+/* -1 si hi ha un error a la interfície de sockets;                       */
+/* -2 si protocol és incorrecte (longitud camps, tipus de peticio).       */
+int ConstiEnvMis2(int SckCon, const char *tipus, const char *info1, int long1, const char *info2, int long2)
+{
+    char missatge[3 + 4 + 9999 + 4 + 9999];
+    char long_str[5];
+
+    /* Si els camps no són correctes, error de protocol */
+    if(strlen(tipus) != 3 || long1 < 0 || long1 > 9999 || long2 < 0 || long2 > 9999) {
+        return -2;
+    }
+
+    /* tipus (3 B) + long1 (4 B) */
+    sprintf(missatge, "%s%04d", tipus, long1);
+    /* info1 (long1 B) */
+    memcpy(missatge + 7, info1, long1);
+    /* long2 (4 B): sprintf escriu 5 bytes ('\0'), per això es fa servir  */
+    /* un buffer auxiliar i memcpy, per no trepitjar el que vindrà després */
+    sprintf(long_str, "%04d", long2);
+    memcpy(missatge + 7 + long1, long_str, 4);
+    /* info2 (long2 B) */
+    memcpy(missatge + 7 + long1 + 4, info2, long2);
+
+    if(TCP_Envia(SckCon, missatge, 7 + long1 + 4 + long2) == -1) {
         return -1;
     }
     return 0;

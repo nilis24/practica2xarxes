@@ -28,6 +28,8 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/time.h>   /* per gettimeofday, MS4 */
+#include <ctype.h>      /* isdigit */
+#include <errno.h>      /* errno, EEXIST (MC2) */
 
 /* Definició de constants, p.e., XYZ                                      */
 #define MAX_INFO1 9999
@@ -44,7 +46,9 @@ static char ArrelLloc[1024] = "";
 /* int FuncioInterna(arg1, arg2...);                                      */
 
 int ConstiEnvMis(int SckCon, const char *tipus, const char *info1, int long1);
-int RepiDesconstMis(int SckCon, char *tipus, char *info1, int *long1);
+int RepiDesconstMis(int SckCon, char *tipus, char *info1, int *long1, char *info2, int *long2);
+int LlegeixLong(const char *txt, int *num);
+int RepExacte(int Sck, char *buf, int n);
 
 /* Definició de funcions EXTERNES, és a dir, funcions que es criden des   */
 /* d'altres fitxers, p.e., int UEBs_FuncioExterna(arg1, arg2...) { }      */
@@ -151,7 +155,10 @@ int UEBs_HaArribatAlgunaCosaPerLlegir(const int *LlistaSck, int LongLlistaSck, c
 
 /* Serveix una petició UEB d'un C a través de la connexió TCP             */
 /* d'identificador "SckCon". A "TipusPeticio" hi escriu el tipus de       */
-/* petició (p.e., OBT) i a "NomFitx" el nom del fitxer de la petició.     */
+/* petició (OBT o PUJ) i a "NomFitx" el nom del fitxer de la petició.     */
+/* Si és OBT, envia el fitxer al C (COR) o ERR si no existeix.            */
+/* Si és PUJ (MC2), crea el fitxer amb el contingut rebut i respon COR,   */
+/* o ERR si ja existeix un fitxer amb aquest nom (i llavors no el crea).  */
 /* Escriu un text que descriu el resultat de la funció a "TextRes".       */
 /*                                                                        */
 /* "TipusPeticio" és un "string" de C (vector de chars imprimibles acabat */
@@ -162,8 +169,9 @@ int UEBs_HaArribatAlgunaCosaPerLlegir(const int *LlistaSck, int LongLlistaSck, c
 /* '\0') d'una longitud màxima de 200 chars (incloent '\0').              */
 /*                                                                        */
 /* Retorna:                                                               */
-/*  0 si el fitxer existeix al servidor;                                  */
-/*  1 la petició és ERRònia (p.e., el fitxer no existeix);                */
+/*  0 si el fitxer s'ha servit (OBT) o s'ha creat (PUJ);                  */
+/*  1 la petició és ERRònia (p.e., a OBT el fitxer no existeix, a PUJ ja  */
+/*    existeix o no es pot crear);                                        */
 /* -1 si hi ha un error a la interfície de sockets;                       */
 /* -2 si protocol és incorrecte (longitud camps, tipus de peticio, etc.); */
 /* -3 si l'altra part tanca la connexió;                                  */
@@ -174,6 +182,8 @@ int UEBs_ServeixPeticio(int SckCon, char *TipusPeticio, char *NomFitx, char *Tex
 	char tipus[4];
     char info1[MAX_INFO1 + 1];
     int long1;
+    char info2[MAX_INFO1];      /* contingut del fitxer en un PUJ (MC2)    */
+    int long2;
     int ret;
     int fd;
     int nbytes;
@@ -188,7 +198,7 @@ int UEBs_ServeixPeticio(int SckCon, char *TipusPeticio, char *NomFitx, char *Tex
     if (Velocitat)      *Velocitat      = 0.0;
 
     /* Rebre i desconstruir missatge PUEB                                  */
-    ret = RepiDesconstMis(SckCon, tipus, info1, &long1);
+    ret = RepiDesconstMis(SckCon, tipus, info1, &long1, info2, &long2);
     if (ret == -1) {
         sprintf(TextRes, "UEBs_ServeixPeticio(): error sockets en rebre");
         return -1;
@@ -205,8 +215,8 @@ int UEBs_ServeixPeticio(int SckCon, char *TipusPeticio, char *NomFitx, char *Tex
     info1[long1] = '\0';
     strcpy(NomFitx, info1);
 
-    /* Només acceptem OBT                                                  */
-    if (strcmp(tipus, "OBT") != 0) {
+    /* Només acceptem OBT i PUJ (MC2)                                      */
+    if (strcmp(tipus, "OBT") != 0 && strcmp(tipus, "PUJ") != 0) {
         /* protocol incorrecte: MS3 codi "2 tipus desconegut"              */
         ConstiEnvMis(SckCon, "ERR", "2 tipus desconegut",
                      (int)strlen("2 tipus desconegut"));
@@ -230,6 +240,49 @@ int UEBs_ServeixPeticio(int SckCon, char *TipusPeticio, char *NomFitx, char *Tex
     } else {
         /* Compatibilitat: arrel = cwd i traiem "/" inicial                */
         snprintf(nomreal, sizeof(nomreal), "%s", info1 + 1);
+    }
+
+    /* MC2: petició PUJ, es crea el fitxer amb el contingut rebut (info2) */
+    if (strcmp(tipus, "PUJ") == 0) {
+        /* O_CREAT | O_EXCL: crea el fitxer NOMÉS si no existeix; si ja     */
+        /* existeix, open() falla amb errno = EEXIST. La comprovació i la   */
+        /* creació són una sola operació atòmica del SO, i així dos C que   */
+        /* pugin alhora el mateix fitxer no es poden trepitjar (amb un      */
+        /* stat() previ, tots dos podrien veure "no existeix" i crear-lo).  */
+        fd = open(nomreal, O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (fd == -1) {
+            if (errno == EEXIST) {
+                ConstiEnvMis(SckCon, "ERR", "6 fitxer ja existeix",
+                             (int)strlen("6 fitxer ja existeix"));
+                sprintf(TextRes, "UEBs_ServeixPeticio(): fitxer ja existeix");
+                return 1;
+            }
+            /* p.e., la carpeta no existeix o no hi ha permisos            */
+            ConstiEnvMis(SckCon, "ERR", "7 no es pot crear el fitxer",
+                         (int)strlen("7 no es pot crear el fitxer"));
+            sprintf(TextRes, "UEBs_ServeixPeticio(): no es pot crear el fitxer");
+            return 1;
+        }
+
+        nbytes = (int)write(fd, info2, long2);
+        close(fd);
+        if (nbytes != long2) {
+            /* no es deixa un fitxer a mitges                              */
+            unlink(nomreal);
+            ConstiEnvMis(SckCon, "ERR", "8 error escrivint fitxer",
+                         (int)strlen("8 error escrivint fitxer"));
+            sprintf(TextRes, "UEBs_ServeixPeticio(): error escrivint fitxer");
+            return -4;
+        }
+
+        /* Resposta COR sense info (long1 = 0): fitxer creat               */
+        if (ConstiEnvMis(SckCon, "COR", NULL, 0) < 0) {
+            sprintf(TextRes, "UEBs_ServeixPeticio(): error enviant COR");
+            return -1;
+        }
+        sprintf(TextRes, "UEBs_ServeixPeticio(): fitxer %.120s creat (%d bytes)",
+                nomreal, long2);
+        return 0;
     }
 
     /* Mirar si el fitxer existeix i mida                                  */
@@ -415,50 +468,102 @@ int ConstiEnvMis(int SckCon, const char *tipus, const char *info1, int long1)
 /* missatge de PUEB i el "desconstrueix", és a dir, obté els seus camps   */
 /* tipus, long1 i info1, que escriu, respectivament a "tipus", "long1"    */
 /* i "info1" (que té una longitud de "long1" bytes).                      */
+/* Si el tipus és PUJ, el missatge té un segon camp: després d'info1 es   */
+/* reben long2 (4 B) i info2 (long2 B), que s'escriuen a "long2" i        */
+/* "info2". Per a la resta de tipus, *long2 val 0.                        */
 /*                                                                        */
 /* "tipus" és un "string" de C (vector de chars imprimibles acabat en     */
 /* '\0') d'una longitud de 4 chars (incloent '\0').                       */
-/* "info1" és un vector de chars (bytes) qualsevol (recordeu que en C,    */
-/* un char és un enter de 8 bits) d'una longitud <= 9999 bytes.           */
+/* "info1" i "info2" són vectors de chars (bytes) qualsevol (recordeu que */
+/* en C, un char és un enter de 8 bits) d'una longitud <= 9999 bytes.     */
 /*                                                                        */
 /* Retorna:                                                               */
 /*  0 si tot va bé,                                                       */
 /* -1 si hi ha un error a la interfície de sockets;                       */
 /* -2 si protocol és incorrecte (longitud camps, tipus de peticio);       */
 /* -3 si l'altra part tanca la connexió.                                  */
-int RepiDesconstMis(int SckCon, char *tipus, char *info1, int *long1)
+int RepiDesconstMis(int SckCon, char *tipus, char *info1, int *long1, char *info2, int *long2)
 {
-	 char cap[7];
-    int n;
-    int l1;
-    char longstr[5];
+    char cap[7];        /* capçalera: tipus (3 B) + long1 (4 B)            */
+    int r;
 
-    n = TCP_Rep(SckCon, cap, 7);
-    if (n == 0) {
-        return -3;
-    }
-    if (n == -1 || n != 7) {
-        return -1;
-    }
+    *long1 = 0;
+    *long2 = 0;
 
+    /* 1) Capçalera: exactament 7 bytes                                    */
+    r = RepExacte(SckCon, cap, 7);
+    if (r == -1) return -1;
+    if (r == 0)  return -3;
+
+    /* 2) tipus                                                            */
     memcpy(tipus, cap, 3);
     tipus[3] = '\0';
 
-    memcpy(longstr, cap + 3, 4);
-    longstr[4] = '\0';
-    l1 = atoi(longstr);
-    if (l1 < 0 || l1 > MAX_INFO1) {
-        return -2;
+    /* 3) long1: han de ser 4 dígits                                       */
+    if (LlegeixLong(cap + 3, long1) == -1) return -2;
+
+    /* 4) info1: exactament long1 bytes                                    */
+    if (*long1 > 0) {
+        r = RepExacte(SckCon, info1, *long1);
+        if (r == -1) return -1;
+        if (r == 0)  return -3;
     }
 
-    if (l1 > 0) {
-        n = TCP_Rep(SckCon, info1, l1);
-        if (n == 0) return -3;
-        if (n == -1 || n != l1) return -1;
-        *long1 = l1;
-    } else {
-        *long1 = 0;
+    /* 5) Només PUJ té segon camp: long2 (4 B) + info2 (long2 B)           */
+    if (strcmp(tipus, "PUJ") == 0) {
+        char long_str[4];
+
+        r = RepExacte(SckCon, long_str, 4);
+        if (r == -1) return -1;
+        if (r == 0)  return -3;
+        if (LlegeixLong(long_str, long2) == -1) return -2;
+
+        if (*long2 > 0) {
+            r = RepExacte(SckCon, info2, *long2);
+            if (r == -1) return -1;
+            if (r == 0)  return -3;
+        }
     }
 
     return 0;
+}
+
+/* Converteix els 4 chars de "txt" (camp de longitud del PUEB, en ASCII,  */
+/* p.e. "0042") a enter i l'escriu a "num".                               */
+/*                                                                        */
+/* Retorna:                                                               */
+/*  0 si tot va bé;                                                       */
+/* -1 si algun dels 4 chars no és un dígit.                               */
+int LlegeixLong(const char *txt, int *num)
+{
+    int i;
+    *num = 0;
+    for (i = 0; i < 4; i++) {
+        if (!isdigit((unsigned char)txt[i])) return -1;
+        *num = *num * 10 + (txt[i] - '0');
+    }
+    return 0;
+}
+
+/* Rep a través del socket TCP "connectat" d'identificador "Sck"          */
+/* exactament "n" bytes, que escriu a "buf". Com que TCP és orientat a    */
+/* flux, un sol TCP_Rep() pot retornar menys bytes dels demanats, i per   */
+/* això es repeteix TCP_Rep() fins a tenir-los tots.                      */
+/*                                                                        */
+/* Retorna:                                                               */
+/*  n si tot va bé;                                                       */
+/*  0 si l'altra part tanca la connexió;                                  */
+/* -1 si hi ha un error a la interfície de sockets.                       */
+int RepExacte(int Sck, char *buf, int n)
+{
+    int rebuts = 0;
+    int r;
+
+    while (rebuts < n) {
+        r = TCP_Rep(Sck, buf + rebuts, n - rebuts);
+        if (r == -1) return -1;
+        if (r == 0)  return 0;
+        rebuts = rebuts + r;
+    }
+    return n;
 }

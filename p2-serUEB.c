@@ -19,12 +19,11 @@
 /* #include "meu.h"                                                       */
 
 #include "p2-aUEBs.h"
+#include "p2-log.h"   /* MS2: fitxer de log serUEB.log */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <signal.h>   /* MS5: SIGINT */
-#include <stdarg.h>   /* MS2: variadic log */
-#include <time.h>     /* MS2: data/hora al log */
 #include <unistd.h>   /* MS5: close() */
 #include <sys/select.h> /* MC1: FD_SETSIZE */
 
@@ -36,8 +35,7 @@
 static int  g_SckEsc = -1;
 static int *g_LlistaSck = NULL;   /* MC1: sck id que s'escolten */
 static int  g_LongLlistaSck = 0;
-static FILE *g_log   = NULL;
-/* #define XYZ       1500   
+/* #define XYZ       1500
 
                                                 */
 
@@ -46,7 +44,6 @@ static FILE *g_log   = NULL;
 /* Les seves definicions es troben al final del fitxer però les seves     */
 /* declaracions es troben a l'inici del fitxer (i així les funcions       */
 /* són conegudes des de l'inici fins al final del fitxer).                */
-static void escriure_log(const char *fmt, ...);
 static void gestor_SIGINT(int sig);
 int AfegeixSck(int Sck, int *LlistaSck, int LongLlistaSck);
 int TreuSck(int Sck, int *LlistaSck, int LongLlistaSck);
@@ -63,6 +60,9 @@ int main(int argc,char *argv[])
     char opcio[100], valor[150];
     FILE *fp;
     char TextRes[200];
+    char TextRes2[200];      /* MS2: per no perdre TextRes quan es fan    */
+                             /* dues crides seguides                      */
+    char MissLog[600];       /* MS2: text compost per al log              */
     char TipusPeticio[4];
     char NomFitx[10050];
     int ret;
@@ -83,11 +83,11 @@ int main(int argc,char *argv[])
  /* Expressions, estructures de control, crides a funcions, etc.          */
 
     /* Obrir fitxer de log (MS2)                                           */
-    g_log = fopen(LOG_FILE, "a");
-    if (!g_log) {
+    if (LOG_Obre(LOG_FILE) == -1) {
         /* Si no podem obrir log, seguim funcionant igualment              */
         fprintf(stderr, "No s'ha pogut obrir el fitxer de log %s\n", LOG_FILE);
     }
+    LOG_Info("---------------- Arrencada del servidor UEB ----------------");
 
     /* Registrar gestor de SIGINT (MS5)                                    */
     signal(SIGINT, gestor_SIGINT);
@@ -99,8 +99,10 @@ int main(int argc,char *argv[])
     fp = fopen(CFG_FILE, "r");
     if (fp == NULL) {
         printf("No s'ha pogut obrir el fitxer de configuracio %s\n", CFG_FILE);
-        escriure_log("ERROR: No s'ha pogut obrir el fitxer de configuracio %s", CFG_FILE);
-        if (g_log) fclose(g_log);
+        snprintf(MissLog, sizeof(MissLog),
+                 "No s'ha pogut obrir el fitxer de configuracio %s", CFG_FILE);
+        LOG_Error("fopen()", MissLog);
+        LOG_Tanca();
         return -1;
     }
     port = 0;
@@ -120,28 +122,30 @@ int main(int argc,char *argv[])
 
     if (port == 0) {
         printf("Port TCP no trobat al fitxer de configuracio\n");
-        escriure_log("ERROR: Port TCP no trobat al fitxer de configuracio");
-        if (g_log) fclose(g_log);
+        LOG_Error("Configuracio", "Port TCP no trobat al fitxer de configuracio");
+        LOG_Tanca();
         return -1;
     }
 
     /* MC1: cal deixar marge per a stdin, stdout, stderr, log, etc.        */
     if (maxcon < 1 || maxcon > FD_SETSIZE - 10) {
         printf("nombmaxconTCP no trobat o incorrecte al fitxer de configuracio\n");
-        escriure_log("ERROR: nombmaxconTCP no trobat o incorrecte");
-        if (g_log) fclose(g_log);
+        LOG_Error("Configuracio", "nombmaxconTCP no trobat o incorrecte al fitxer de configuracio");
+        LOG_Tanca();
         return -1;
     }
 
     /* Iniciar servidor UEB (socket d'escolta). MS1: passar Arrel         */
-    if (UEBs_IniciaServ(&SckEsc, port, Arrel, TextRes) == -1) {
-        printf("%s\n", TextRes);
-        escriure_log("ERROR: %s", TextRes);
-        if (g_log) fclose(g_log);
+    ret = UEBs_IniciaServ(&SckEsc, port, Arrel, TextRes);
+    LOG_IniciServidor(port, ret, TextRes);
+    printf("%s\n", TextRes);
+    if (ret == -1) {
+        LOG_Tanca();
         return -1;
     }
-    printf("%s\n", TextRes);
-    escriure_log("Servidor iniciat al port %d, Arrel=\"%s\"", port, Arrel);
+    snprintf(MissLog, sizeof(MissLog),
+             "Configuracio: Arrel=\"%.200s\", nombmaxconTCP=%d", Arrel, maxcon);
+    LOG_Info(MissLog);
 
     g_SckEsc = SckEsc; /* per MS5                                         */
 
@@ -150,8 +154,9 @@ int main(int argc,char *argv[])
     LlistaSck = (int *) malloc(LongLlistaSck * sizeof(int));
     if (LlistaSck == NULL) {
         printf("malloc(): memoria no assignada\n");
-        escriure_log("ERROR: malloc(), memoria no assignada");
-        if (g_log) fclose(g_log);
+        LOG_Error("malloc()", "memoria no assignada");
+        close(SckEsc);
+        LOG_Tanca();
         return -1;
     }
     for (i = 0; i < LongLlistaSck; i++) LlistaSck[i] = -1;   /* totes lliures */
@@ -165,7 +170,7 @@ int main(int argc,char *argv[])
         sck = UEBs_HaArribatAlgunaCosaPerLlegir(LlistaSck, LongLlistaSck, TextRes);
         if (sck == -1) {
             printf("%s\n", TextRes);
-            escriure_log("ERROR: %s", TextRes);
+            LOG_Error("UEBs_HaArribatAlgunaCosaPerLlegir()", TextRes);
             break;
         }
 
@@ -174,23 +179,36 @@ int main(int argc,char *argv[])
             SckCon = UEBs_AcceptaConnexio(SckEsc, TextRes);
             if (SckCon == -1) {
                 printf("%s\n", TextRes);
-                escriure_log("ERROR acceptant connexio: %s", TextRes);
+                LOG_Error("UEBs_AcceptaConnexio()", TextRes);
                 continue;
             }
             if (AfegeixSck(SckCon, LlistaSck, LongLlistaSck) == -1) {
-                escriure_log("ERROR: llista de sockets plena");
-                UEBs_TancaConnexio(SckCon, TextRes);
+                LOG_Error("AfegeixSck()", "llista de sockets plena, es tanca la connexio nova");
+                if (UEBs_TancaConnexio(SckCon, TextRes) == -1)
+                    LOG_Error("UEBs_TancaConnexio()", TextRes);
                 continue;
             }
             numcon++;
             printf("%s (%d/%d)\n", TextRes, numcon, maxcon);
-            escriure_log("Connexio acceptada (%d/%d): %s", numcon, maxcon, TextRes);
+
+            /* Adreces dels sockets de la connexió nova, per al log        */
+            if (UEBs_TrobaAdrSckConnexio(SckCon, IPloc, &portloc, IPrem, &portrem, TextRes2) != 0) {
+                LOG_Error("UEBs_TrobaAdrSckConnexio()", TextRes2);
+                strcpy(IPloc, "?.?.?.?");
+                portloc = 0;
+                strcpy(IPrem, "?.?.?.?");
+                portrem = 0;
+            }
+            snprintf(MissLog, sizeof(MissLog), "%s (%d/%d)", TextRes, numcon, maxcon);
+            LOG_Connexio(IPrem, portrem, IPloc, portloc, MissLog);
 
             /* Màxim assolit: es deixa d'escoltar sesc (no més accept())   */
             if (numcon == maxcon) {
                 TreuSck(SckEsc, LlistaSck, LongLlistaSck);
                 printf("Maxim de connexions assolit: no s'accepten mes de moment\n");
-                escriure_log("Maxim de connexions assolit (%d)", maxcon);
+                snprintf(MissLog, sizeof(MissLog),
+                         "Maxim de connexions assolit (%d): no s'accepten mes de moment", maxcon);
+                LOG_Info(MissLog);
             }
         } else {
             /* Arriba alguna cosa per una connexió: petició o desconnexió  */
@@ -199,7 +217,7 @@ int main(int argc,char *argv[])
             /* Trobar adreces sockets local i remot                        */
             if (UEBs_TrobaAdrSckConnexio(SckCon, IPloc, &portloc, IPrem, &portrem, TextRes) != 0) {
                 printf("UEBs_TrobaAdrSckConnexio(): %s\n", TextRes);
-                escriure_log("ERROR UEBs_TrobaAdrSckConnexio(): %s", TextRes);
+                LOG_Error("UEBs_TrobaAdrSckConnexio()", TextRes);
                 strcpy(IPloc, "?.?.?.?");
                 portloc = 0;
                 strcpy(IPrem, "?.?.?.?");
@@ -214,20 +232,22 @@ int main(int argc,char *argv[])
                                       TextRes, &TempsEnv, &Vef);
 
             if (ret == 0 || ret == 1) {
-                /* 0 = fitxer servit, 1 = fitxer no trobat (ERR ja enviat) */
+                /* 0 = OBT servit o PUJ creat; 1 = ERR ja enviat (OBT: no trobat; */
+                /* PUJ: ja existeix o no es pot crear); la connexio segueix   */
                 printf("Peticio UEB: %s %s, C=%s:%d, S=%s:%d --> %s\n",
                        TipusPeticio, NomFitx, IPrem, portrem,
                        IPloc, portloc, TextRes);
-                escriure_log("Peticio UEB: %s %s, C=%s:%d, S=%s:%d --> %s",
-                             TipusPeticio, NomFitx, IPrem, portrem,
-                             IPloc, portloc, TextRes);
+                LOG_Peticio(TipusPeticio, NomFitx, IPrem, portrem,
+                            IPloc, portloc, ret, TextRes);
 
                 /* MS4: si s'ha servit fitxer (ret == 0), mostrar temps i vef */
                 if (ret == 0 && TempsEnv > 0.0) {
                     printf("Temps enviament vist pel S: %.6f segons, vef: %.2f bps\n",
                            TempsEnv, Vef);
-                    escriure_log("Temps enviament: %.6f s, vef: %.2f bps",
-                                 TempsEnv, Vef);
+                    snprintf(MissLog, sizeof(MissLog),
+                             "Temps enviament %.100s: %.6f s, vef: %.2f bps",
+                             NomFitx, TempsEnv, Vef);
+                    LOG_Info(MissLog);
                 }
                 continue;   /* la connexió segueix oberta                   */
             }
@@ -235,21 +255,33 @@ int main(int argc,char *argv[])
             /* Desconnexió del C (-3) o error (-1, -2, -4): es tanca        */
             if (ret == -3) {
                 printf("Client %s:%d ha tancat la connexio: %s\n", IPrem, portrem, TextRes);
-                escriure_log("Client %s:%d ha tancat la connexio: %s", IPrem, portrem, TextRes);
             } else {
                 printf("Error servint peticio UEB: %s\n", TextRes);
-                escriure_log("ERROR servint peticio UEB: %s", TextRes);
+                snprintf(MissLog, sizeof(MissLog),
+                         "UEBs_ServeixPeticio() C=%s:%d S=%s:%d",
+                         IPrem, portrem, IPloc, portloc);
+                LOG_Error(MissLog, TextRes);
             }
 
             TreuSck(SckCon, LlistaSck, LongLlistaSck);
-            UEBs_TancaConnexio(SckCon, TextRes);
             numcon--;
-            printf("%s (%d/%d)\n", TextRes, numcon, maxcon);
-            escriure_log("%s (%d/%d)", TextRes, numcon, maxcon);
+            if (UEBs_TancaConnexio(SckCon, TextRes2) == -1) {
+                LOG_Error("UEBs_TancaConnexio()", TextRes2);
+            }
+            printf("%s (%d/%d)\n", TextRes2, numcon, maxcon);
+            if (ret == -3) {
+                snprintf(MissLog, sizeof(MissLog), "el C ha tancat la connexio (%s); %s (%d/%d)",
+                         TextRes, TextRes2, numcon, maxcon);
+            } else {
+                snprintf(MissLog, sizeof(MissLog), "el S tanca la connexio per error; %s (%d/%d)",
+                         TextRes2, numcon, maxcon);
+            }
+            LOG_Desconnexio(IPrem, portrem, IPloc, portloc, MissLog);
 
             /* Si era ple, ara hi ha lloc: es torna a escoltar sesc         */
             if (numcon == maxcon - 1) {
                 AfegeixSck(SckEsc, LlistaSck, LongLlistaSck);
+                LOG_Info("Hi torna a haver lloc: s'accepten connexions noves");
             }
         }
     }
@@ -261,36 +293,14 @@ int main(int argc,char *argv[])
     close(SckEsc);
     g_LlistaSck = NULL;
     free(LlistaSck);
-    if (g_log) fclose(g_log);
+    LOG_Error("main()", "Servidor aturat per un error greu");
+    LOG_Tanca();
     return -1;
 }
 
 /* Definició de funcions INTERNES, és a dir, d'aquelles que es faran      */
 /* servir només en aquest mateix fitxer. Les seves declaracions es troben */
 /* a l'inici d'aquest fitxer.                                             */
-/* Escriu al log amb marca temporal (MS2)                                 */
-static void escriure_log(const char *fmt, ...)
-{
-    if (!g_log) return;
-
-    time_t ara = time(NULL);
-    struct tm *tm = localtime(&ara);
-    char bufhora[64];
-
-    if (tm) {
-        strftime(bufhora, sizeof(bufhora), "%Y-%m-%d %H:%M:%S", tm);
-        fprintf(g_log, "[%s] ", bufhora);
-    }
-
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(g_log, fmt, ap);
-    va_end(ap);
-
-    fprintf(g_log, "\n");
-    fflush(g_log);
-}
-
 /* Donada la llista d'identificadors de sockets “LlistaSck” (de longitud  */
 /* “LongLlistaSck” sockets), hi busca una posició "lliure" (una amb un    */
 /* contingut igual a -1) i hi escriu l'identificador de socket "Sck".     */
@@ -342,10 +352,7 @@ static void gestor_SIGINT(int sig)
     (void)sig; /* no utilitzat */
 
     fprintf(stdout, "\nRebut SIGINT (CTRL+C). Aturant servidor suaument...\n");
-    if (g_log) {
-        fprintf(g_log, "Aturant servidor per SIGINT\n");
-        fflush(g_log);
-    }
+    LOG_Info("Rebut SIGINT (CTRL+C): aturant servidor suaument");
 
     /* MC1: es tanquen totes les connexions obertes                        */
     if (g_LlistaSck != NULL) {
@@ -361,10 +368,8 @@ static void gestor_SIGINT(int sig)
         g_SckEsc = -1;
     }
 
-    if (g_log) {
-        fclose(g_log);
-        g_log = NULL;
-    }
+    LOG_Info("Servidor aturat (totes les connexions tancades)");
+    LOG_Tanca();
 
     _exit(0); /* sortida immediata i neta                                  */
  

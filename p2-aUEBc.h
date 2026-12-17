@@ -18,6 +18,7 @@
  
 int UEBc_DemanaConnexio(const char *IPser, int portTCPser, char *TextRes);
 int UEBc_ObteFitxer(int SckCon, const char *NomFitx, char *Fitx, int *LongFitx, char *TextRes);
+int UEBc_PosaFitxer(int SckCon, const char *NomFitx, const char *Fitx, int LongFitx, char *TextRes);
 int UEBc_TancaConnexio(int SckCon, char *TextRes);
 int UEBc_TrobaAdrSckConnexio(int SckCon, char *IPloc, int *portTCPloc, char *IPrem, int *portTCPrem, char *TextRes);
 /* int UEBc_FuncioExterna(arg1, arg2...);                                 */
