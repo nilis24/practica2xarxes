@@ -232,7 +232,8 @@ int main(int argc,char *argv[])
                                       TextRes, &TempsEnv, &Vef);
 
             if (ret == 0 || ret == 1) {
-                /* 0 = fitxer servit, 1 = fitxer no trobat (ERR ja enviat) */
+                /* 0 = OBT servit o PUJ creat; 1 = ERR ja enviat (OBT: no trobat; */
+                /* PUJ: ja existeix o no es pot crear); la connexio segueix   */
                 printf("Peticio UEB: %s %s, C=%s:%d, S=%s:%d --> %s\n",
                        TipusPeticio, NomFitx, IPrem, portrem,
                        IPloc, portloc, TextRes);

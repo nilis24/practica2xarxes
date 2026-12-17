@@ -64,9 +64,9 @@ int main(int argc,char *argv[])
  
  do {
     printf("\n");
-    printf("obtenir o sortir? ");
-    scanf("%s", opcio);
-    if(strcmp(opcio, "obtenir")==0) {
+    printf("obtenir, posar o sortir? ");
+    scanf("%19s", opcio);
+    if(strcmp(opcio, "obtenir")==0 || strcmp(opcio, "posar")==0) {
         /* Es demana un URI */
         printf("\n");
         printf("URI: ");
@@ -81,6 +81,31 @@ int main(int argc,char *argv[])
 
         if(port==0) {
             port = PORT_TIPIC;
+        }
+
+        /* MC2: si és "posar", es llegeix el fitxer local ABANS de connectar */
+        /* (si no existeix o és massa gran, no s'envia res al S). El fitxer  */
+        /* local té el mateix nom que al doc id però sense la "/" inicial    */
+        /* ("/" és la carpeta on s'executa el C), igual que en desar-lo.     */
+        if(strcmp(opcio, "posar")==0) {
+            strcpy(nomfitxer, nom_fitx + 1);
+            file = open(nomfitxer, O_RDONLY);
+            if(file == -1) {
+                printf("Error: no s'ha pogut obrir el fitxer local %s\n", nomfitxer);
+                continue;
+            }
+            /* Es demanen 10000 bytes: si se'n llegeixen 10000, el fitxer en */
+            /* té més de 9999, el màxim que cap al camp info2 del PUJ        */
+            long_fitxer = read(file, fitxer, sizeof(fitxer));
+            close(file);
+            if(long_fitxer == -1) {
+                printf("Error: no s'ha pogut llegir el fitxer local %s\n", nomfitxer);
+                continue;
+            }
+            if(long_fitxer > 9999) {
+                printf("Error: el fitxer %s és massa gran (màx. 9999 bytes)\n", nomfitxer);
+                continue;
+            }
         }
 
         /* Es resol el nom DNS (o @IP) del S a una @IP                    */
@@ -109,7 +134,7 @@ int main(int argc,char *argv[])
         }
 
         /* 6a) Es mostra la informació de la petició i dels sockets */
-        printf("obtenir %s\n", uri);
+        printf("%s %s\n", opcio, uri);
         printf("S: %s:%d, fitxer: %s\n", IPser, port, nom_fitx);
         if(UEBc_TrobaAdrSckConnexio(SckCon, IPloc, &portloc, IPrem, &portrem, TextRes) == -1) {
             printf("Error: %s\n", TextRes);
@@ -117,9 +142,13 @@ int main(int argc,char *argv[])
             printf("Sockets: C %s:%d  S %s:%d\n", IPloc, portloc, IPrem, portrem);
         }
 
-        /* 6b) Es demana el fitxer al S */
-               gettimeofday(&t1, NULL);
-        n = UEBc_ObteFitxer(SckCon, nom_fitx, fitxer, &long_fitxer, TextRes);
+        /* 6b) Es demana el fitxer al S (obtenir) o se li envia (posar) */
+        gettimeofday(&t1, NULL);
+        if(strcmp(opcio, "obtenir")==0) {
+            n = UEBc_ObteFitxer(SckCon, nom_fitx, fitxer, &long_fitxer, TextRes);
+        } else {
+            n = UEBc_PosaFitxer(SckCon, nom_fitx, fitxer, long_fitxer, TextRes);
+        }
         gettimeofday(&t2, NULL);
 
         temps_resposta = (t2.tv_sec - t1.tv_sec) +
@@ -128,7 +157,10 @@ int main(int argc,char *argv[])
         if(n == 0 || n == 1) {   /* s'ha rebut resposta (COR o ERR) */
             printf("Temps de resposta: %.6f s\n", temps_resposta);
         }
-        if(n == 0) {
+        if(n == 0 && strcmp(opcio, "posar")==0) {
+            /* MC2: el S ha creat el fitxer (resposta COR) */
+            printf("%s\n", TextRes);
+        } else if(n == 0) {
             /* Fitxer rebut: s'aboca a pantalla (pot no acabar en '\0') */
             printf("%s\n", TextRes);
             fflush(stdout);   /* que surti abans el text del printf que el write */
@@ -152,7 +184,8 @@ int main(int argc,char *argv[])
                 close(file);
             }
         } else if(n == 1) {
-            /* El S ha respost ERR (p.e., el fitxer no existeix) */
+            /* El S ha respost ERR (p.e., a obtenir, el fitxer no existeix; */
+            /* a posar, el fitxer ja existeix)                              */
             printf("Resposta ERR del servidor: %s\n", TextRes);
         } else {
             /* -1, -2 o -3: la connexió ja no és fiable, es tanca */

@@ -28,6 +28,7 @@
 
 #include <stdio.h>
 #include <time.h>
+#include <string.h>   /* strcmp, per distingir OBT de PUJ (MC2) */
 
 #define LOG_NOM_FITXER "serUEB.log"
 
@@ -125,11 +126,14 @@ static inline void LOG_Desconnexio(const char *IPrem, int portrem,
     LOG_EscriuLinia("DESCONNEXIO", info, TextRes);
 }
 
-/* Una petició UEB: tipus (p.e. "OBT"), nom_fitxer, @sockets de C i S, i  */
-/* el resultat segons "ret" (el valor retornat per UEBs_ServeixPeticio()):*/
-/*   0  -> fitxer servit bé                                               */
-/*   1  -> el fitxer no existia                                           */
-/*   altres -> error (sockets, protocol, ...)                             */
+/* Una petició UEB: tipus ("OBT" o "PUJ"), nom_fitxer, @sockets de C i S, */
+/* i el resultat segons el tipus i "ret" (el valor retornat per           */
+/* UEBs_ServeixPeticio()):                                                */
+/*          OBT                       PUJ (MC2)                           */
+/*   0  -> SERVIT (fitxer enviat)     CREAT (fitxer creat al S)           */
+/*   1  -> NO EXISTEIX                NO CREAT (ja existeix o no es pot   */
+/*                                    crear; el detall és a TextRes)      */
+/*   altres -> ERROR (sockets, protocol, ...)                             */
 static inline void LOG_Peticio(const char *TipusPeticio, const char *NomFitx,
                                const char *IPrem, int portrem,
                                const char *IPloc, int portloc,
@@ -138,8 +142,10 @@ static inline void LOG_Peticio(const char *TipusPeticio, const char *NomFitx,
     char info[256];
     const char *resultat;
 
-    if (ret == 0)      resultat = "SERVIT";
-    else if (ret == 1) resultat = "NO EXISTEIX";
+    int es_puj = (strcmp(TipusPeticio, "PUJ") == 0);
+
+    if (ret == 0)      resultat = es_puj ? "CREAT"    : "SERVIT";
+    else if (ret == 1) resultat = es_puj ? "NO CREAT" : "NO EXISTEIX";
     else               resultat = "ERROR";
 
     snprintf(info, sizeof(info), "%s %.100s, C=%s:%d S=%s:%d (%s)",
