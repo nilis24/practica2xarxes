@@ -139,7 +139,7 @@ int main(int argc,char *argv[])
             strcpy(nomfitxer, nom_fitx + 1);
             file = open(nomfitxer, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
             /* 2n argument: obrir un fitxer per escriure-hi, que si no existeix es creï, i que si */
-            /* existeix es trunqui a 0 bytes (s'esborri); 3r argument: permisos 644, de fet 00644 */
+            /* existeix es trunqui a 0 bytes (s'esborri); 3r argument: permisos 00644, */
             if(file == -1) {
                 printf("Error: no s'ha pogut desar el fitxer %s\n", nomfitxer);
             } else {
@@ -220,15 +220,15 @@ int desferURI(const char *uri, char *esq, char *nom_host, int *port, char *nom_f
  }  
   
  /* URIs sense #port, p.e., esq://host/fitx, tindran 2 valors assignats; */
- /* llavors es fa port = 0 i ...                                         */
+
  if(nassignats==2)
   *port = 0;
- /* ... es prova una nova assignació, ara de 3 valors */
+ /* es prova una nova assignació de 3 valors */
  nassignats = sscanf(uri,"%[^:]://%[^/]%s",esq,nom_host,nom_fitx);
  
  if(nassignats==3) 
   return nassignats;
  
- /* No s'han assignat ni 4 ni 3 parts de l'URI */
+ /* assignació erronea: */
  return -1;
 }

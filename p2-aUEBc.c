@@ -108,13 +108,13 @@ int UEBc_ObteFitxer(int SckCon, const char *NomFitx, char *Fitx, int *LongFitx, 
     char tipus[4];
     int long_nom = strlen(NomFitx);
 
-    /* --- BLOC 1: validar el nom del fitxer --- */
+    /* valida el nom del fitxer*/
     if(NomFitx[0] != '/' || long_nom > 9999) {        /* no comença per '/' o long_nom > 9999 */
         strcpy(TextRes, "nom de fitxer incorrecte: ha de començar per '/' i tenir <= 9999 chars");
         return -2;
     }
 
-    /* --- BLOC 2: enviar la petició OBT --- */
+    /* envia la petició OBT */
     res = ConstiEnvMis(SckCon, "OBT", NomFitx, long_nom);
     if(res == -1) {
         sprintf(TextRes, "ConstiEnvMis(): %s", T_ObteTextRes(&codi));
@@ -125,7 +125,7 @@ int UEBc_ObteFitxer(int SckCon, const char *NomFitx, char *Fitx, int *LongFitx, 
         return -2;
     }
 
-    /* --- BLOC 3: rebre la resposta (COR o ERR) --- */
+    /* rebre la resposta (COR o ERR)*/
     res = RepiDesconstMis(SckCon, tipus, Fitx, LongFitx);
     if(res == -1) {
         sprintf(TextRes, "RepiDesconstMis(): %s", T_ObteTextRes(&codi));
@@ -140,7 +140,7 @@ int UEBc_ObteFitxer(int SckCon, const char *NomFitx, char *Fitx, int *LongFitx, 
         return -3;
     }
 
-    /* --- BLOC 4: mirar quin tipus de resposta és --- */
+    /* mirar quin tipus de resposta és */
     if(strcmp(tipus, "COR") == 0) {
         sprintf(TextRes, "fitxer %s obtingut (%d bytes)", NomFitx, *LongFitx);
         return 0;
